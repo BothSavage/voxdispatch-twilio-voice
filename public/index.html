@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoxDispatch — Twilio ConversationRelay Voice AI</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark">VD</div>
+      <div>
+        <h1>VoxDispatch</h1>
+        <p class="subtitle">Real-Time Twilio ConversationRelay Voice AI &amp; Triage Operator Console</p>
+      </div>
+    </div>
+    <div class="status-pills">
+      <span id="pill-sse" class="pill pill-muted">Connecting...</span>
+      <span id="pill-llm" class="pill pill-accent">LLM: fallback</span>
+      <span id="pill-twilio" class="pill pill-muted">Twilio: Simulator Mode</span>
+    </div>
+  </header>
+
+  <section class="kpi-grid">
+    <div class="kpi-card">
+      <span class="kpi-label">Active Calls</span>
+      <strong id="kpi-active" class="kpi-value">0</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Appointments Booked</span>
+      <strong id="kpi-appointments" class="kpi-value">0</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Urgent Escalations</span>
+      <strong id="kpi-escalations" class="kpi-value">0</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">SMS Confirmations</span>
+      <strong id="kpi-sms" class="kpi-value">0</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Avg First-Token Latency</span>
+      <strong id="kpi-latency" class="kpi-value">0 ms</strong>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <!-- Left Column: Local Call Simulator + Outbound Judge Call -->
+    <div class="col-left">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Live Local Call Simulator</h2>
+            <p class="panel-desc">Speaks real Twilio ConversationRelay JSON over <code>/ws/conversation-relay</code></p>
+          </div>
+          <span id="sim-state" class="badge badge-idle">Idle</span>
+        </div>
+
+        <div class="sim-controls">
+          <button id="btn-start-call" class="btn btn-primary">Start Simulated Call</button>
+          <button id="btn-interrupt" class="btn btn-warning" disabled>Barge-In / Interrupt</button>
+          <button id="btn-end-call" class="btn btn-danger" disabled>Hang Up</button>
+        </div>
+
+        <div class="sim-toggles">
+          <label class="toggle">
+            <input type="checkbox" id="chk-tts" />
+            <span>Speak AI Replies (Browser TTS)</span>
+          </label>
+          <button id="btn-mic" class="btn btn-ghost btn-sm" disabled>Mic Input</button>
+        </div>
+
+        <div class="quick-scenarios">
+          <span class="mini-label">Quick Judge Test Scenarios:</span>
+          <div class="chip-row">
+            <button class="chip" data-prompt="Hi, what appointment times do you have available today?">Check Availability</button>
+            <button class="chip" data-prompt="My name is Jordan Lee. Please book the 2:00 PM general checkup today.">Book Appointment + SMS</button>
+            <button class="chip chip-danger" data-prompt="I am having severe chest pain and trouble breathing right now.">Emergency Triage</button>
+            <button class="chip" data-prompt="Can you text me an SMS summary of my visit?">Send SMS Summary</button>
+          </div>
+        </div>
+
+        <div class="dtmf-bar">
+          <span class="mini-label">DTMF Keypad:</span>
+          <button class="dtmf-btn" data-digit="1" disabled>1 Urgent</button>
+          <button class="dtmf-btn" data-digit="2" disabled>2 Schedule</button>
+          <button class="dtmf-btn" data-digit="3" disabled>3 SMS</button>
+          <button class="dtmf-btn" data-digit="0" disabled>0 Human</button>
+        </div>
+
+        <form id="sim-form" class="prompt-form">
+          <input
+            id="sim-input"
+            type="text"
+            placeholder="Start a call, then type what the caller says..."
+            autocomplete="off"
+            disabled
+          />
+          <button id="btn-send" type="submit" class="btn btn-primary" disabled>Send</button>
+        </form>
+
+        <div class="stream-preview">
+          <div class="mini-label">Live Agent Speech Buffer</div>
+          <div id="sim-live-text" class="live-buffer">Waiting for call setup...</div>
+        </div>
+
+        <details class="wire-log-details">
+          <summary>ConversationRelay WebSocket Wire Log</summary>
+          <pre id="wire-log" class="wire-log"></pre>
+        </details>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Outbound Judge Test Call</h2>
+            <p class="panel-desc">Trigger a real Twilio phone call to your phone via <code>POST /api/outbound-call</code></p>
+          </div>
+        </div>
+        <form id="outbound-form" class="outbound-form">
+          <div class="field">
+            <label for="outbound-phone">Phone Number (E.164)</label>
+            <input id="outbound-phone" type="tel" placeholder="+14155552671" required />
+          </div>
+          <div class="field">
+            <label for="outbound-name">Caller Name (optional)</label>
+            <input id="outbound-name" type="text" placeholder="Judge Demo" />
+          </div>
+          <button type="submit" class="btn btn-primary">Call My Phone</button>
+        </form>
+        <div id="outbound-status" class="status-box hidden"></div>
+      </section>
+    </div>
+
+    <!-- Right Column: Operator Live Console -->
+    <div class="col-right">
+      <section class="panel panel-tall">
+        <div class="tabs">
+          <button class="tab active" data-tab="transcript">Live Transcript &amp; Tools</button>
+          <button class="tab" data-tab="appointments">Appointments (<span id="tab-count-appt">0</span>)</button>
+          <button class="tab" data-tab="escalations">Escalations &amp; SMS (<span id="tab-count-esc">0</span>)</button>
+        </div>
+
+        <div id="tab-transcript" class="tab-content active">
+          <div class="call-bar">
+            <label for="call-select" class="mini-label">Inspect Call:</label>
+            <select id="call-select"></select>
+            <span id="call-meta" class="call-meta">No calls yet</span>
+          </div>
+          <div class="split-inspector">
+            <div class="transcript-pane">
+              <div class="pane-title">Conversation Transcript</div>
+              <div id="transcript-list" class="transcript-list">
+                <div class="empty-state">Start a simulated call or connect a Twilio phone number to see live transcripts stream here.</div>
+              </div>
+            </div>
+            <div class="tools-pane">
+              <div class="pane-title">Structured Tool Calls</div>
+              <div id="tool-list" class="tool-list">
+                <div class="empty-state">Tool invocations (<code>check_availability</code>, <code>book_appointment</code>, <code>escalate_to_human</code>, <code>send_sms_summary</code>) appear here in real time.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-appointments" class="tab-content">
+          <div id="appointments-list" class="card-list">
+            <div class="empty-state">No appointments booked yet.</div>
+          </div>
+        </div>
+
+        <div id="tab-escalations" class="tab-content">
+          <h3 class="section-sub">Urgent Triage Escalations</h3>
+          <div id="escalations-list" class="card-list">
+            <div class="empty-state">No escalations dispatched.</div>
+          </div>
+          <h3 class="section-sub">SMS Confirmation Log</h3>
+          <div id="sms-list" class="card-list">
+            <div class="empty-state">No SMS confirmations sent yet.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

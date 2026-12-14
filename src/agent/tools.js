@@ -113,7 +113,11 @@ export async function executeTool({
 }) {
   const started = Date.now();
   const callSid = callContext.callSid || null;
-  const fallbackPhone = callContext.from || '+15550199999';
+  const isOutbound = String(callContext.direction || '').toLowerCase().startsWith('outbound');
+  const fallbackPhone =
+    (isOutbound ? callContext.to : callContext.from) ||
+    callContext.from ||
+    '+15550199999';
   let result;
 
   switch (name) {
